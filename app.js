@@ -75,6 +75,7 @@ function refreshSetup() {
   $('#v-work').textContent = fmt(cfg.work);
   $('#v-rest').textContent = fmt(cfg.rest);
   $('#total').textContent = 'Total time: ' + fmt(totalTime(cfg));
+  $('#hint').textContent = 'Tap a box to change it · ' + APP_VERSION;
 }
 
 function applyTheme() {
@@ -444,7 +445,7 @@ const SND = {
 
 // Voice cues are pre-recorded clips played through Web Audio (same path as the beeps).
 // speechSynthesis is avoided on purpose: on iOS it fights Web Audio for the audio session.
-const APP_VERSION = 'v4';
+const APP_VERSION = 'v5';
 const VOICE_NAMES = ['go', 'work', 'rest', 'finish'];
 const voiceBufs = {};
 const voiceLoading = {};
@@ -839,7 +840,14 @@ refreshSetup();
 syncMuteIcon();
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  // When a new version takes over, reload once (unless a workout is running) so it is used right away.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded || (run && run.state !== 'done')) return;
+    reloaded = true; location.reload();
+  });
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));
 }
 
 // tiny hook for automated testing

@@ -1,5 +1,5 @@
 // Offline cache. Bump CACHE when you change files so phones pick up the update.
-const CACHE = 'tabata-v4';
+const CACHE = 'tabata-v5';
 const ASSETS = [
   './',
   'index.html',
@@ -16,7 +16,10 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache:'reload' bypasses the browser HTTP cache so we never store stale files
+  e.waitUntil(caches.open(CACHE)
+    .then(c => Promise.all(ASSETS.map(a => c.add(new Request(a, { cache: 'reload' })))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -34,7 +37,7 @@ self.addEventListener('fetch', e => {
   e.respondWith(
     caches.open(CACHE).then(async cache => {
       const cached = await cache.match(req, { ignoreSearch: true });
-      const network = fetch(req).then(res => {
+      const network = fetch(req, { cache: 'no-cache' }).then(res => {
         if (res && res.ok) cache.put(req, res.clone());
         return res;
       }).catch(() => cached);
