@@ -531,17 +531,33 @@ function elapsed() {
   if (!run) return 0;
   if (run.state === 'paused') return run.pausedAt;
   if (run.state === 'idle') return 0;
-  return clamp(run.from + (ctx.currentTime - run.base), 0, run.tl.total);
+  return clamp(run.from + (clock() - run.base), 0, run.tl.total);
+}
+// Wall clock: independent of the audio clock, so the timer never stalls if iOS pauses audio.
+const clock = () => performance.now() / 1000;
+const LOOKAHEAD = .8;   // schedule sounds this many seconds ahead
+
+function restartFrom(from) {
+  run.from = from;
+  run.base = clock();
+  if (ctx) newBus();            // drops anything already queued
+  for (const e of run.events) {
+    const past = e.t < from - 1e-6;
+    e.fired = past;
+    e.sched = past;
+  }
 }
 
-function scheduleFrom(from) {
-  run.from = from;
-  run.base = ctx.currentTime + .1;
-  newBus();
+// Queue sounds that are due within the lookahead window, using the wall clock as the master.
+function scheduleSounds(now) {
+  if (!ctx || !bus) return;
+  if (ctx.state !== 'running') { ctx.resume().catch(() => {}); }
   for (const e of run.events) {
-    if (e.t < from - 1e-6) { e.fired = true; continue; }
-    e.fired = false;
-    if (e.snd) SND[e.snd](run.base + (e.t - from));
+    if (e.sched || !e.snd) continue;
+    const dt = e.t - now;
+    if (dt > LOOKAHEAD) break;
+    e.sched = true;
+    SND[e.snd](ctx.currentTime + Math.max(0, dt));
   }
 }
 
@@ -550,7 +566,7 @@ function beginRun() {
   if (!ensureAudio()) toast('Audio is not supported on this browser');
   unlockSpeech();
   lockScreen();
-  if (ctx) scheduleFrom(0);
+  restartFrom(0);
   run.state = 'running';
   $('#t-foot').textContent = 'Tap to pause';
   run.interval = setInterval(update, 200);
@@ -563,13 +579,14 @@ function togglePause() {
   if (run.state === 'running') {
     run.pausedAt = elapsed();
     run.state = 'paused';
-    ctx.suspend().catch(() => {});
+    if (bus) { try { bus.disconnect(); } catch { /* */ } }   // silence anything queued
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     $('#timer').classList.add('paused');
     $('#t-foot').textContent = 'Paused — tap to resume';
   } else if (run.state === 'paused') {
+    ensureAudio();
+    restartFrom(run.pausedAt);
     run.state = 'running';
-    ctx.resume().catch(() => {});
     $('#timer').classList.remove('paused');
     $('#t-foot').textContent = 'Tap to pause';
   }
@@ -586,7 +603,7 @@ function skipRest() {
   const seg = currentSeg(elapsed());
   if (seg.type !== 'rest') return;
   if ('speechSynthesis' in window) speechSynthesis.cancel();
-  scheduleFrom(seg.start + seg.dur);
+  restartFrom(seg.start + seg.dur);
   if (navigator.vibrate) navigator.vibrate(20);
 }
 
@@ -594,6 +611,7 @@ function update() {
   if (!run || (run.state !== 'running' && run.state !== 'paused')) return;
   const now = elapsed();
   if (run.state === 'running') {
+    scheduleSounds(now);
     for (const e of run.events) {
       if (e.say && !e.fired && now >= e.t) {
         e.fired = true;
