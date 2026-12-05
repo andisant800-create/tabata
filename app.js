@@ -445,7 +445,7 @@ const SND = {
 
 // Voice cues are pre-recorded clips played through Web Audio (same path as the beeps).
 // speechSynthesis is avoided on purpose: on iOS it fights Web Audio for the audio session.
-const APP_VERSION = 'v5';
+const APP_VERSION = 'v6';
 const VOICE_NAMES = ['go', 'work', 'rest', 'finish'];
 const voiceBufs = {};
 const voiceLoading = {};
