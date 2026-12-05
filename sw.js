@@ -1,5 +1,5 @@
 // Offline cache. Bump CACHE when you change files so phones pick up the update.
-const CACHE = 'tabata-v2';
+const CACHE = 'tabata-v3';
 const ASSETS = [
   './',
   'index.html',
@@ -8,7 +8,11 @@ const ASSETS = [
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',
-  'icons/apple-touch-icon.png'
+  'icons/apple-touch-icon.png',
+  'audio/go.mp3',
+  'audio/work.mp3',
+  'audio/rest.mp3',
+  'audio/finish.mp3'
 ];
 
 self.addEventListener('install', e => {

@@ -384,6 +384,11 @@ function ensureAudio() {
     master = ctx.createGain();
     master.connect(ctx.destination);
   }
+  if (!ctx._primed) {
+    ctx._primed = true;
+    try { const b = ctx.createBuffer(1, 1, 22050), n = ctx.createBufferSource(); n.buffer = b; n.connect(ctx.destination); n.start(0); } catch { /* */ }
+    loadVoices();
+  }
   try { if (navigator.audioSession) navigator.audioSession.type = settings.audioMode === 'ambient' ? 'ambient' : 'playback'; } catch { /* unsupported */ }
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
   applyVolume();
@@ -391,7 +396,6 @@ function ensureAudio() {
 }
 function applyVolume() {
   if (master) master.gain.value = settings.muted ? 0 : settings.volume;
-  if (settings.muted && 'speechSynthesis' in window) speechSynthesis.cancel();
 }
 function newBus() {
   if (bus) { try { bus.disconnect(); } catch { /* */ } }
@@ -421,27 +425,35 @@ const SND = {
   ding:  w => tone(w, 1030, .8, { gain: .42 }),                                 // GO / start of rest / finish
   warn:  w => tone(w, 790, .9, { gain: .3 }),                                   // one second before rest ends
   chime: w => { tone(w, 660, .13, { gain: .4 }); tone(w + .14, 990, .3, { gain: .4 }); },  // work start (voice off)
+  v_go:     w => playVoice(w, 'go'),
+  v_work:   w => playVoice(w, 'work'),
+  v_rest:   w => playVoice(w, 'rest'),
+  v_finish: w => playVoice(w, 'finish'),
   fanfare: w => { tone(w, 1030, .8, { gain: .42 }); tone(w + .32, 1375, .7, { gain: .28 }); }
 };
 
-let voiceReady = false;
-function unlockSpeech() {
-  if (voiceReady || !('speechSynthesis' in window)) return;
-  try {
-    const u = new SpeechSynthesisUtterance(' ');
-    u.volume = 0;
-    speechSynthesis.speak(u);
-    voiceReady = true;
-  } catch { /* */ }
+// Voice cues are pre-recorded clips played through Web Audio (same path as the beeps).
+// speechSynthesis is avoided on purpose: on iOS it fights Web Audio for the audio session.
+const voiceBufs = {};
+let voiceLoading = false;
+function loadVoices() {
+  if (voiceLoading || !ctx) return;
+  voiceLoading = true;
+  ['go', 'work', 'rest', 'finish'].forEach(n => {
+    fetch('audio/' + n + '.mp3')
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(b => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej)))
+      .then(buf => { voiceBufs[n] = buf; })
+      .catch(() => { voiceLoading = false; });   // retry on next ensureAudio()
+  });
 }
-function speak(text) {
-  if (!settings.voice || settings.muted || !('speechSynthesis' in window)) return;
-  try {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'en-US'; u.rate = 1.05; u.pitch = 1; u.volume = settings.volume;
-    speechSynthesis.speak(u);
-  } catch { /* */ }
+function playVoice(when, name) {
+  const buf = voiceBufs[name];
+  if (!buf) return;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(bus);
+  src.start(when);
 }
 
 function testSounds() {
@@ -449,7 +461,7 @@ function testSounds() {
   newBus();
   const t = ctx.currentTime + .1;
   SND.beep(t); SND.beep(t + 1); SND.ding(t + 2.2); SND.warn(t + 3.4);
-  if (settings.voice) setTimeout(() => speak('Work'), 4600); else SND.chime(t + 4.6);
+  if (settings.voice) SND.v_work(t + 4.6); else SND.chime(t + 4.6);
 }
 
 /* =====================================================================
@@ -468,7 +480,10 @@ function buildTimeline(c, prep) {
 
 function buildEvents(tl) {
   const ev = [];
-  const add = (t, snd, say) => ev.push({ t, snd, say, fired: false });
+  const add = (t, snd, voice) => {
+    if (snd) ev.push({ t, snd, sched: false });
+    if (voice && settings.voice) ev.push({ t, snd: 'v_' + voice, sched: false });
+  };
   tl.segs.forEach((s, i) => {
     const end = s.start + s.dur;
     const next = tl.segs[i + 1];
@@ -476,13 +491,13 @@ function buildEvents(tl) {
       for (let k = 0; k < s.dur; k++) add(s.start + k, 'beep');
     } else if (s.type === 'work') {
       // start of work
-      if (s.first) add(s.start, 'ding', 'Go');
-      else add(s.start, settings.voice ? null : 'chime', 'Work');
+      if (s.first) add(s.start, 'ding', 'go');
+      else add(s.start, settings.voice ? null : 'chime', 'work');
       // 3-2-1 beeps at the end of the work period
       for (let k = 3; k >= 1; k--) if (s.dur - k >= 1) add(end - k, 'beep');
       // end of work: start of rest, or finish
-      if (next) add(end, 'ding', 'Rest');
-      else add(end, 'fanfare', 'Finish');
+      if (next) add(end, 'ding', 'rest');
+      else add(end, 'fanfare', 'finish');
     } else if (s.type === 'rest') {
       if (s.dur >= 2) add(end - 1, 'warn');
     }
@@ -537,9 +552,9 @@ function elapsed() {
 const clock = () => performance.now() / 1000;
 const LOOKAHEAD = .8;   // schedule sounds this many seconds ahead
 
-function restartFrom(from) {
+function restartFrom(from, lead = .06) {
   run.from = from;
-  run.base = clock();
+  run.base = clock() + lead;   // small pre-roll so the first sound is never cut
   if (ctx) newBus();            // drops anything already queued
   for (const e of run.events) {
     const past = e.t < from - 1e-6;
@@ -564,9 +579,8 @@ function scheduleSounds(now) {
 function beginRun() {
   if (!run || run.state !== 'idle') return;
   if (!ensureAudio()) toast('Audio is not supported on this browser');
-  unlockSpeech();
   lockScreen();
-  restartFrom(0);
+  restartFrom(0, .25);
   run.state = 'running';
   $('#t-foot').textContent = 'Tap to pause';
   run.interval = setInterval(update, 200);
@@ -580,7 +594,6 @@ function togglePause() {
     run.pausedAt = elapsed();
     run.state = 'paused';
     if (bus) { try { bus.disconnect(); } catch { /* */ } }   // silence anything queued
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
     $('#timer').classList.add('paused');
     $('#t-foot').textContent = 'Paused — tap to resume';
   } else if (run.state === 'paused') {
@@ -602,7 +615,6 @@ function skipRest() {
   if (!run || run.state !== 'running') return;
   const seg = currentSeg(elapsed());
   if (seg.type !== 'rest') return;
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
   restartFrom(seg.start + seg.dur);
   if (navigator.vibrate) navigator.vibrate(20);
 }
@@ -612,12 +624,6 @@ function update() {
   const now = elapsed();
   if (run.state === 'running') {
     scheduleSounds(now);
-    for (const e of run.events) {
-      if (e.say && !e.fired && now >= e.t) {
-        e.fired = true;
-        if (now - e.t < 1.2) speak(e.say);
-      }
-    }
     if (now >= run.tl.total - 1e-6) { finishRun(); return; }
   }
   render(now);
@@ -684,7 +690,6 @@ function stopRun(cut) {
   clearInterval(run.interval); cancelAnimationFrame(run.raf);
   run.state = 'done';
   if (cut && bus) { try { bus.disconnect(); } catch { /* */ } }
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
   if (ctx && cut) ctx.suspend().catch(() => {});
   unlockScreen();
   stopConfetti();
@@ -783,7 +788,7 @@ $('#btn-options').onclick = openOptions;
 
 $('#btn-start').onclick = () => {
   // This tap is a user gesture: unlock audio + voice here so everything later is allowed.
-  ensureAudio(); unlockSpeech(); lockScreen();
+  ensureAudio(); lockScreen();
   pushTimerState();
   prepareRun();
   show('timer');
@@ -793,7 +798,7 @@ $('#t-back').onclick = leaveTimer;
 $('#d-back').onclick = leaveTimer;
 $('#d-setup').onclick = leaveTimer;
 $('#d-again').onclick = () => {
-  ensureAudio(); unlockSpeech(); lockScreen();
+  ensureAudio(); lockScreen();
   stopConfetti();
   prepareRun();
   show('timer');
