@@ -430,6 +430,20 @@ function tone(when, freq, dur, { type = 'sine', gain = .5, harm = 0 } = {}) {
   if (harm) mk(freq * 3, harm, 'sine');
 }
 
+// Soft bell-like note: quick attack, exponential decay (used by the finish fanfare)
+function bell(when, freq, dur, gain) {
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(.0001, when);
+  g.gain.linearRampToValueAtTime(gain, when + .008);
+  g.gain.exponentialRampToValueAtTime(.0001, when + dur);
+  g.connect(bus);
+  [['triangle', freq, 1], ['sine', freq * 2, .22]].forEach(([type, f, v]) => {
+    const o = ctx.createOscillator(); o.type = type; o.frequency.value = f;
+    const gg = ctx.createGain(); gg.gain.value = v;
+    o.connect(gg); gg.connect(g); o.start(when); o.stop(when + dur + .03);
+  });
+}
+
 // Sounds modelled on the reference video
 const SND = {
   beep:  w => tone(w, 440, .58, { type: 'triangle', gain: .55, harm: .12 }),   // 3-2-1 countdown
@@ -440,12 +454,18 @@ const SND = {
   v_work:   w => playVoice(w, 'work'),
   v_rest:   w => playVoice(w, 'rest'),
   v_finish: w => playVoice(w, 'finish'),
-  fanfare: w => { tone(w, 1030, .8, { gain: .42 }); tone(w + .32, 1375, .7, { gain: .28 }); }
+  // finish: rising C-major arpeggio, a held chord, then a little sparkle
+  fanfare: w => {
+    const arp = [523.25, 659.25, 783.99, 1046.5];
+    arp.forEach((f, i) => bell(w + i * .11, f, .55, .26));
+    arp.forEach(f => bell(w + .46, f, 1.7, .15));
+    [1318.5, 1568, 2093].forEach((f, i) => bell(w + .78 + i * .13, f, .8, .11));
+  }
 };
 
 // Voice cues are pre-recorded clips played through Web Audio (same path as the beeps).
 // speechSynthesis is avoided on purpose: on iOS it fights Web Audio for the audio session.
-const APP_VERSION = 'v6';
+const APP_VERSION = 'v7';
 const VOICE_NAMES = ['go', 'work', 'rest', 'finish'];
 const voiceBufs = {};
 const voiceLoading = {};
@@ -480,6 +500,8 @@ async function testSounds() {
   const t = ctx.currentTime + .15;
   SND.beep(t); SND.beep(t + 1); SND.ding(t + 2.2); SND.warn(t + 3.4);
   if (settings.voice) { SND.v_work(t + 4.6); SND.v_rest(t + 5.8); } else SND.chime(t + 4.6);
+  SND.fanfare(t + 7.2);
+  if (settings.voice) SND.v_finish(t + 7.7);
   refreshVoiceStatus();
 }
 
@@ -515,8 +537,8 @@ function buildEvents(tl) {
       // 3-2-1 beeps at the end of the work period
       for (let k = 3; k >= 1; k--) if (s.dur - k >= 1) add(end - k, 'beep');
       // end of work: start of rest, or finish
-      if (next) add(end, 'ding', 'rest');
-      else add(end, 'fanfare', 'finish');
+      if (!next) { add(end, 'fanfare'); add(end + .5, settings.voice ? 'v_finish' : null); }
+      else if (next.type === 'rest') add(end, 'ding', 'rest');   // rest = 0 -> no rest cue at all
     } else if (s.type === 'rest') {
       if (s.dur >= 2) add(end - 1, 'warn');
     }
@@ -697,7 +719,7 @@ function finishRun() {
   clearInterval(run.interval); cancelAnimationFrame(run.raf);
   unlockScreen();
   // let the final fanfare ring out before the audio bus is cut
-  cleanupTimer = setTimeout(() => { if (ctx && (!run || run.state === 'done')) ctx.suspend().catch(() => {}); }, 2500);
+  cleanupTimer = setTimeout(() => { if (ctx && (!run || run.state === 'done')) ctx.suspend().catch(() => {}); }, 4500);
   $('#d-time').textContent = fmt(totalTime(cfg));
   $('#d-cfg').textContent = `${cfg.rounds} x ${cfg.work}/${cfg.rest} secs`;
   show('done');
