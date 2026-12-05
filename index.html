@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#06151c">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tabata">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>Tabata Timer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="sunset">
+<div id="bg"></div>
+
+<main id="app">
+
+  <!-- ============ SETUP ============ -->
+  <section id="setup" class="screen active">
+    <header class="bar">
+      <span class="spacer"></span>
+      <button class="ibtn" id="btn-options" aria-label="Options">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3.2" stroke-width="1.6"/><circle cx="12" cy="12" r="7.6" stroke-width="3.2" stroke-dasharray="2.98 2.98"/><circle cx="12" cy="12" r="6.2" stroke-width="1.6"/></svg>
+        <span>OPTIONS</span>
+      </button>
+      <button class="ibtn" id="btn-presets" aria-label="Presets">
+        <svg viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <span>PRESETS</span>
+      </button>
+    </header>
+
+    <h1 class="brand">TABATA</h1>
+    <p class="subtitle">Set your Tabata Timer</p>
+
+    <div class="rows">
+      <div class="row"><button class="val" id="v-rounds" data-field="rounds">8</button><span class="lbl">Rounds</span></div>
+      <div class="row"><button class="val" id="v-work" data-field="work">00:20</button><span class="lbl">Work</span></div>
+      <div class="row"><button class="val" id="v-rest" data-field="rest">00:10</button><span class="lbl">Rest</span></div>
+    </div>
+    <p class="hint">Tap a box to change it</p>
+
+    <div class="grow"></div>
+    <button class="start" id="btn-start">
+      <b>START TIMER</b>
+      <small id="total">Total time: 00:00</small>
+    </button>
+  </section>
+
+  <!-- ============ TIMER ============ -->
+  <section id="timer" class="screen">
+    <header class="bar">
+      <button class="ibtn plain" id="t-back" aria-label="Back">
+        <svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="bar-title">TABATA</div>
+      <button class="ibtn plain" id="t-theme" aria-label="Change theme">
+        <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.8-1.7 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-.9.8-1.7 1.8-1.7H17a4 4 0 0 0 4-4c0-4.1-4-8-9-8Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10" cy="7.2" r="1.2" fill="currentColor"/><circle cx="14.5" cy="7.2" r="1.2" fill="currentColor"/></svg>
+      </button>
+      <button class="ibtn plain" id="t-mute" aria-label="Mute">
+        <svg viewBox="0 0 24 24" id="ico-sound"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <svg viewBox="0 0 24 24" id="ico-muted" hidden><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m16 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <h2 id="phase-label">&nbsp;</h2>
+
+    <div class="ring" id="ring">
+      <svg viewBox="0 0 240 240" aria-hidden="true">
+        <g id="ticks"></g>
+        <circle id="arc" cx="120" cy="120" r="102" transform="rotate(-90 120 120)"/>
+      </svg>
+      <div class="center">
+        <div id="c-main"></div>
+        <div id="c-sub"></div>
+      </div>
+    </div>
+
+    <div class="grow"></div>
+    <p class="foot" id="t-foot">&nbsp;</p>
+  </section>
+
+  <!-- ============ DONE ============ -->
+  <section id="done" class="screen">
+    <canvas id="confetti"></canvas>
+    <header class="bar">
+      <button class="ibtn plain" id="d-back" aria-label="Back">
+        <svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="bar-title">Workout complete</div>
+      <span class="spacer"></span>
+    </header>
+    <div class="check-wrap">
+      <div class="check-halo"></div>
+      <svg class="check" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#13c18f"/><path d="M27 52l16 16 30-33" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="summary">
+      <div class="sum-top"><span>&#9655; TABATA</span><span>&#9201; <b id="d-time">00:00</b></span></div>
+      <div id="d-cfg">4 x 6/3 secs</div>
+    </div>
+    <div class="grow"></div>
+    <div class="done-actions">
+      <button class="start" id="d-again"><b>DO IT AGAIN</b></button>
+      <button class="ghost" id="d-setup">Change timer</button>
+    </div>
+  </section>
+
+</main>
+
+<div id="modal-root"></div>
+<div id="toast" role="status"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
