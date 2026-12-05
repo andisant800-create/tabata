@@ -325,6 +325,13 @@ function openBackup() {
 /* =====================================================================
    Options
    ===================================================================== */
+let voiceStatusEl = null;
+function refreshVoiceStatus() {
+  if (!voiceStatusEl || !voiceStatusEl.isConnected) return;
+  const n = Object.keys(voiceBufs).length;
+  voiceStatusEl.textContent = `Voice clips ${n}/${VOICE_NAMES.length} loaded · ${APP_VERSION}` + (voiceError && n < VOICE_NAMES.length ? ' · ' + voiceError : '');
+}
+
 function openOptions() {
   const body = el('div', 'body');
 
@@ -364,6 +371,9 @@ function openOptions() {
   mode.onchange = () => { settings.audioMode = mode.value; saveSettings(); };
   field('Sound mode', 'iPhone: “Always play” ignores the silent switch but may pause music', mode);
 
+  voiceStatusEl = el('div', 'empty');
+  body.appendChild(voiceStatusEl);
+  refreshVoiceStatus();
   const test = el('button', 'link', '▶ Test sounds');
   test.onclick = () => testSounds();
   body.appendChild(test);
@@ -387,8 +397,8 @@ function ensureAudio() {
   if (!ctx._primed) {
     ctx._primed = true;
     try { const b = ctx.createBuffer(1, 1, 22050), n = ctx.createBufferSource(); n.buffer = b; n.connect(ctx.destination); n.start(0); } catch { /* */ }
-    loadVoices();
   }
+  loadVoices();
   try { if (navigator.audioSession) navigator.audioSession.type = settings.audioMode === 'ambient' ? 'ambient' : 'playback'; } catch { /* unsupported */ }
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
   applyVolume();
@@ -434,18 +444,24 @@ const SND = {
 
 // Voice cues are pre-recorded clips played through Web Audio (same path as the beeps).
 // speechSynthesis is avoided on purpose: on iOS it fights Web Audio for the audio session.
+const APP_VERSION = 'v4';
+const VOICE_NAMES = ['go', 'work', 'rest', 'finish'];
 const voiceBufs = {};
-let voiceLoading = false;
+const voiceLoading = {};
+let voiceError = '';
 function loadVoices() {
-  if (voiceLoading || !ctx) return;
-  voiceLoading = true;
-  ['go', 'work', 'rest', 'finish'].forEach(n => {
-    fetch('audio/' + n + '.mp3')
-      .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+  if (!ctx) return Promise.resolve();
+  return Promise.all(VOICE_NAMES.map(n => {
+    if (voiceBufs[n]) return null;
+    if (voiceLoading[n]) return voiceLoading[n];
+    voiceLoading[n] = fetch('audio/' + n + '.mp3')
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
       .then(b => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej)))
       .then(buf => { voiceBufs[n] = buf; })
-      .catch(() => { voiceLoading = false; });   // retry on next ensureAudio()
-  });
+      .catch(err => { voiceError = n + ': ' + (err && err.message || err); })
+      .finally(() => { delete voiceLoading[n]; });
+    return voiceLoading[n];
+  })).then(() => refreshVoiceStatus());
 }
 function playVoice(when, name) {
   const buf = voiceBufs[name];
@@ -456,12 +472,14 @@ function playVoice(when, name) {
   src.start(when);
 }
 
-function testSounds() {
+async function testSounds() {
   if (!ensureAudio()) { toast('Audio not supported'); return; }
+  await loadVoices();
   newBus();
-  const t = ctx.currentTime + .1;
+  const t = ctx.currentTime + .15;
   SND.beep(t); SND.beep(t + 1); SND.ding(t + 2.2); SND.warn(t + 3.4);
-  if (settings.voice) SND.v_work(t + 4.6); else SND.chime(t + 4.6);
+  if (settings.voice) { SND.v_work(t + 4.6); SND.v_rest(t + 5.8); } else SND.chime(t + 4.6);
+  refreshVoiceStatus();
 }
 
 /* =====================================================================
@@ -813,6 +831,8 @@ $('#t-theme').onclick = () => {
 
 // Prevent pinch / double-tap zoom on iOS
 document.addEventListener('gesturestart', e => e.preventDefault());
+
+document.addEventListener('pointerdown', () => { ensureAudio(); }, { once: true, capture: true });
 
 applyTheme();
 refreshSetup();

@@ -1,5 +1,5 @@
 // Offline cache. Bump CACHE when you change files so phones pick up the update.
-const CACHE = 'tabata-v3';
+const CACHE = 'tabata-v4';
 const ASSETS = [
   './',
   'index.html',
